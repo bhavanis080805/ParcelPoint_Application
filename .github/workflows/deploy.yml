@@ -1,0 +1,87 @@
+name: ParcelPoint CD
+
+on:
+  push:
+    branches:
+      - feature/terraform-foundation
+      - main
+
+permissions:
+  contents: read
+
+concurrency:
+  group: parcelpoint-deployment-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  deploy:
+    name: Deploy Website to Azure VM
+    runs-on: [self-hosted, linux, x64, parcelpoint-vm]
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Package website
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          VERSION="v${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:7}"
+          STAGE_DIR="${RUNNER_TEMP}/parcelpoint-site-${VERSION}"
+          ZIP_PATH="${RUNNER_TEMP}/parcelpoint-${VERSION}.zip"
+
+          export VERSION STAGE_DIR ZIP_PATH
+
+          python3 - <<'PY'
+          import json
+          import os
+          import shutil
+          from pathlib import Path
+          from zipfile import ZIP_DEFLATED, ZipFile
+
+          source = Path("site")
+          stage = Path(os.environ["STAGE_DIR"])
+          zip_path = Path(os.environ["ZIP_PATH"])
+
+          if not (source / "index.html").is_file():
+              raise SystemExit("ERROR: site/index.html not found")
+
+          if stage.exists():
+              shutil.rmtree(stage)
+
+          shutil.copytree(source, stage)
+
+          version_file = stage / "version.json"
+          if version_file.exists():
+              data = json.loads(version_file.read_text())
+              data["build"] = os.environ["VERSION"]
+              version_file.write_text(json.dumps(data, indent=2) + "\n")
+
+          with ZipFile(zip_path, "w", ZIP_DEFLATED) as archive:
+              for file in sorted(stage.rglob("*")):
+                  if file.is_file():
+                      archive.write(
+                          file,
+                          file.relative_to(stage).as_posix()
+                      )
+
+          print(f"Created deployment package: {zip_path}")
+          PY
+
+          echo "DEPLOY_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DEPLOY_ZIP=$ZIP_PATH" >> "$GITHUB_ENV"
+
+      - name: Deploy website
+        run: |
+          sudo bash scripts/deploy.sh "$DEPLOY_ZIP" "$DEPLOY_VERSION"
+
+      - name: Verify website
+        run: |
+          bash scripts/verify.sh http://127.0.0.1
+
+      - name: Display deployed version
+        run: |
+          echo "Deployment version: $DEPLOY_VERSION"
+          curl -fsS http://127.0.0.1/version.json
