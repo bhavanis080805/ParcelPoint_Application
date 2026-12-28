@@ -1,0 +1,28 @@
+# Terraform
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+tfplan
+
+# Keep example configuration files
+*.tfvars
+!*.tfvars.example
+
+# Secrets and credentials
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.pfx
+credentials
+secrets/
+
+# Python
+__pycache__/
+*.pyc
+
+# Logs and temporary files
+*.log
+.DS_Store

@@ -1,0 +1,16 @@
+subscription_id       = "YOUR_AZURE_SUBSCRIPTION_ID"
+tenant_id             = "YOUR_AZURE_TENANT_ID"
+resource_group_name   = "RG-Birlasoft14"
+location              = "centralindia"
+
+vm_name               = "parcelpoint-vm"
+vm_size               = "TRAINER_APPROVED_VM_SIZE"
+admin_username        = "azureuser"
+
+ssh_public_key        = "PASTE_PUBLIC_KEY_HERE"
+ssh_allowed_cidr      = "TRAINER_APPROVED_IP_CIDR"
+
+vnet_address_space    = "10.0.0.0/16"
+subnet_address_prefix = "10.0.1.0/24"
+
+uami_resource_id      = "TRAINER_PROVIDED_UAMI_RESOURCE_ID"
