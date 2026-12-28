@@ -1,35 +1,33 @@
-name: ParcelPoint Azure OIDC Test
+name: ParcelPoint Managed Identity Test
 
 on:
-  push:
-    branches:
-      - main
-      - feature/terraform-foundation
   workflow_dispatch:
 
 permissions:
   contents: read
-  id-token: write
 
 jobs:
-  azure-login:
-    name: Authenticate using Managed Identity
-    runs-on: ubuntu-latest
+  managed-identity-check:
+    name: Test VM Managed Identity
+    runs-on: [self-hosted, linux, x64, parcelpoint-vm]
 
     steps:
-      - name: Login to Azure using OIDC
+      - name: Confirm self-hosted runner
+        run: |
+          echo "Runner user: $(whoami)"
+          echo "Runner hostname: $(hostname)"
+          uname -m
+
+      - name: Login using Azure VM managed identity
         uses: azure/login@v2
         with:
+          auth-type: IDENTITY
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          allow-no-subscriptions: true
 
       - name: Verify Azure authentication
         run: |
-          az account show \
-            --query "{subscription:name, subscriptionId:id, tenantId:tenantId}" \
-            -o table
-
           az account get-access-token \
             --resource https://management.azure.com/ \
             --query expiresOn \
