@@ -1,0 +1,36 @@
+name: ParcelPoint Azure OIDC Test
+
+on:
+  push:
+    branches:
+      - main
+      - feature/terraform-foundation
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  azure-login:
+    name: Authenticate using Managed Identity
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Login to Azure using OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Azure authentication
+        run: |
+          az account show \
+            --query "{subscription:name, subscriptionId:id, tenantId:tenantId}" \
+            -o table
+
+          az account get-access-token \
+            --resource https://management.azure.com/ \
+            --query expiresOn \
+            -o tsv
