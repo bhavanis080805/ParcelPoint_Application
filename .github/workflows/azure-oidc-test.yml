@@ -1,6 +1,9 @@
 name: ParcelPoint Managed Identity Test
 
 on:
+  push:
+    branches:
+      - feature/terraform-foundation
   workflow_dispatch:
 
 permissions:
