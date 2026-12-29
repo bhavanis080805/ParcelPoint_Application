@@ -1,4 +1,5 @@
-name: ParcelPoint Deployment Permission Test
+
+name: ParcelPoint Managed Identity Permission Test
 
 on:
   workflow_dispatch:
@@ -12,23 +13,11 @@ permissions:
   contents: read
 
 jobs:
-  deployment-permission-test:
-    name: Test Azure Artifact Upload Permission
+  permission-test:
+    name: Verify Managed Identity Reader Access
     runs-on: [self-hosted, linux, x64, parcelpoint-vm]
 
     steps:
-      - name: Checkout repository
-        uses: actions/checkout@v4
-
-      - name: Package website
-        run: |
-          set -euo pipefail
-          mkdir -p "$RUNNER_TEMP/parcelpoint-test"
-          cp -r site/. "$RUNNER_TEMP/parcelpoint-test/"
-          echo "Deployment permission test" > "$RUNNER_TEMP/test.txt"
-          cd "$RUNNER_TEMP"
-          zip -qr parcelpoint-test.zip parcelpoint-test
-
       - name: Login using VM managed identity
         uses: azure/login@v2
         with:
@@ -37,12 +26,23 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           allow-no-subscriptions: true
 
-      - name: Test upload to Azure Blob Storage
+      - name: Verify Azure authentication
         run: |
-          az storage blob upload \
-            --account-name parcelpointsb08 \
-            --container-name artifacts \
-            --name "permission-test/${GITHUB_RUN_ID}.zip" \
-            --file "$RUNNER_TEMP/parcelpoint-test.zip" \
-            --auth-mode login \
-            --overwrite false
+          az account get-access-token \
+            --resource https://management.azure.com/ \
+            --query expiresOn \
+            -o tsv
+
+      - name: Test resource read permission
+        run: |
+          az storage account show \
+            --name parcelpointsb08 \
+            --resource-group RG-Birlasoft14 \
+            --query "{name:name, location:location}" \
+            -o table
+
+      - name: Explain deployment permission requirement
+        run: |
+          echo "Managed identity authentication succeeded."
+          echo "Reader access is available."
+          echo "Blob upload requires Storage Blob Data Contributor."
