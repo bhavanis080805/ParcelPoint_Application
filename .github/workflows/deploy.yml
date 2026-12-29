@@ -15,9 +15,9 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy Website to Azure VM
+    name: Deploy Website through Azure Blob Storage
     runs-on: [self-hosted, linux, x64, parcelpoint-vm]
-    timeout-minutes: 10
+    timeout-minutes: 15
 
     steps:
       - name: Checkout repository
@@ -29,53 +29,111 @@ jobs:
           set -euo pipefail
 
           VERSION="v${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:7}"
-          STAGE_DIR="${RUNNER_TEMP}/parcelpoint-site-${VERSION}"
           ZIP_PATH="${RUNNER_TEMP}/parcelpoint-${VERSION}.zip"
+          CHECKSUM_PATH="${RUNNER_TEMP}/parcelpoint-${VERSION}.sha256"
 
-          export VERSION STAGE_DIR ZIP_PATH
+          export VERSION ZIP_PATH
 
           python3 - <<'PY'
           import json
           import os
-          import shutil
           from pathlib import Path
           from zipfile import ZIP_DEFLATED, ZipFile
 
           source = Path("site")
-          stage = Path(os.environ["STAGE_DIR"])
           zip_path = Path(os.environ["ZIP_PATH"])
 
           if not (source / "index.html").is_file():
               raise SystemExit("ERROR: site/index.html not found")
 
-          if stage.exists():
-              shutil.rmtree(stage)
-
-          shutil.copytree(source, stage)
-
-          version_file = stage / "version.json"
-          if version_file.exists():
-              data = json.loads(version_file.read_text())
-              data["build"] = os.environ["VERSION"]
-              version_file.write_text(json.dumps(data, indent=2) + "\n")
-
           with ZipFile(zip_path, "w", ZIP_DEFLATED) as archive:
-              for file in sorted(stage.rglob("*")):
+              for file in sorted(source.rglob("*")):
                   if file.is_file():
-                      archive.write(
-                          file,
-                          file.relative_to(stage).as_posix()
-                      )
+                      data = file.read_bytes()
 
-          print(f"Created deployment package: {zip_path}")
+                      if file.name == "version.json":
+                          info = json.loads(data)
+                          info["build"] = os.environ["VERSION"]
+                          data = (json.dumps(info, indent=2) + "\n").encode()
+
+                      archive.writestr(file.relative_to(source).as_posix(), data)
+
+          print(f"Created: {zip_path}")
           PY
+
+          sha256sum "$ZIP_PATH" | awk '{print $1}' > "$CHECKSUM_PATH"
 
           echo "DEPLOY_VERSION=$VERSION" >> "$GITHUB_ENV"
           echo "DEPLOY_ZIP=$ZIP_PATH" >> "$GITHUB_ENV"
+          echo "CHECKSUM_PATH=$CHECKSUM_PATH" >> "$GITHUB_ENV"
 
-      - name: Deploy website
+      - name: Login using VM managed identity
+        uses: azure/login@v2
+        with:
+          auth-type: IDENTITY
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Upload deployment artifact to Azure Blob
         run: |
-          sudo bash scripts/deploy.sh "$DEPLOY_ZIP" "$DEPLOY_VERSION"
+          set -euo pipefail
+
+          az storage blob upload \
+            --account-name parcelpointsb08 \
+            --container-name artifacts \
+            --name "releases/${DEPLOY_VERSION}.zip" \
+            --file "$DEPLOY_ZIP" \
+            --auth-mode login \
+            --overwrite false
+
+          az storage blob upload \
+            --account-name parcelpointsb08 \
+            --container-name artifacts \
+            --name "releases/${DEPLOY_VERSION}.sha256" \
+            --file "$CHECKSUM_PATH" \
+            --auth-mode login \
+            --overwrite false
+
+      - name: Download artifact from Azure Blob
+        run: |
+          set -euo pipefail
+
+          DOWNLOADED_ZIP="${RUNNER_TEMP}/downloaded-${DEPLOY_VERSION}.zip"
+          DOWNLOADED_CHECKSUM="${RUNNER_TEMP}/downloaded-${DEPLOY_VERSION}.sha256"
+
+          az storage blob download \
+            --account-name parcelpointsb08 \
+            --container-name artifacts \
+            --name "releases/${DEPLOY_VERSION}.zip" \
+            --file "$DOWNLOADED_ZIP" \
+            --auth-mode login \
+            --overwrite
+
+          az storage blob download \
+            --account-name parcelpointsb08 \
+            --container-name artifacts \
+            --name "releases/${DEPLOY_VERSION}.sha256" \
+            --file "$DOWNLOADED_CHECKSUM" \
+            --auth-mode login \
+            --overwrite
+
+          EXPECTED="$(cat "$DOWNLOADED_CHECKSUM")"
+          ACTUAL="$(sha256sum "$DOWNLOADED_ZIP" | awk '{print $1}')"
+
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "ERROR: Artifact checksum verification failed."
+            exit 1
+          fi
+
+          echo "Artifact checksum verified successfully."
+          echo "DOWNLOADED_ZIP=$DOWNLOADED_ZIP" >> "$GITHUB_ENV"
+
+      - name: Deploy website on Azure VM
+        run: |
+          sudo bash scripts/deploy.sh \
+            "$DOWNLOADED_ZIP" \
+            "$DEPLOY_VERSION"
 
       - name: Verify website
         run: |
