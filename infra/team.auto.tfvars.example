@@ -1,16 +1,19 @@
-subscription_id       = "YOUR_AZURE_SUBSCRIPTION_ID"
-tenant_id             = "YOUR_AZURE_TENANT_ID"
+# ParcelPoint Azure configuration
+
+subscription_id       = "44d80e79-9051-4a78-b819-ed7e1db15997"
+tenant_id             = "09af093f-06a6-4805-be6d-453be6a1a85e"
+
 resource_group_name   = "RG-Birlasoft14"
 location              = "centralindia"
 
 vm_name               = "parcelpoint-vm"
-vm_size               = "TRAINER_APPROVED_VM_SIZE"
+vm_size               = "Standard_B2ls_v2"
 admin_username        = "azureuser"
 
-ssh_public_key        = "PASTE_PUBLIC_KEY_HERE"
-ssh_allowed_cidr      = "TRAINER_APPROVED_IP_CIDR"
+ssh_public_key        = "ssh-ed25519 AAAAC3NzaC1lZDI1NTE5AAAAIKKpi4Do3V3Klv591a/p/mhWH1H8ZGc2NlAfNcNnvAzs parcelpoint-sb08"
+ssh_allowed_cidr      = "103.178.166.142/32"
 
 vnet_address_space    = "10.0.0.0/16"
 subnet_address_prefix = "10.0.1.0/24"
 
-uami_resource_id      = "TRAINER_PROVIDED_UAMI_RESOURCE_ID"
+uami_resource_id      = "/subscriptions/44d80e79-9051-4a78-b819-ed7e1db15997/resourceGroups/RG-Birlasoft14/providers/Microsoft.ManagedIdentity/userAssignedIdentities/parcelpoint-sb08"

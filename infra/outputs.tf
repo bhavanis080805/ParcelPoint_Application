@@ -27,3 +27,8 @@ output "vm_private_ip" {
   description = "Private IP address of the VM"
   value       = azurerm_network_interface.main.private_ip_address
 }
+
+output "vm_public_ip" {
+  description = "Public IP address used for approved SSH access"
+  value       = azurerm_public_ip.main.ip_address
+}
