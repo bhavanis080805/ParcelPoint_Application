@@ -1,37 +1,46 @@
-name: ParcelPoint Managed Identity Test
+name: ParcelPoint GitHub OIDC Test
 
 on:
+  workflow_dispatch:
   push:
     branches:
       - feature/terraform-foundation
-  workflow_dispatch:
+    paths:
+      - .github/workflows/azure-oidc-test.yml
 
 permissions:
   contents: read
+  id-token: write
 
 jobs:
-  managed-identity-check:
-    name: Test VM Managed Identity
-    runs-on: [self-hosted, linux, x64, parcelpoint-vm]
+  oidc-test:
+    name: Test GitHub OIDC and Azure VM Access
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
 
     steps:
-      - name: Confirm self-hosted runner
-        run: |
-          echo "Runner user: $(whoami)"
-          echo "Runner hostname: $(hostname)"
-          uname -m
+      - name: Checkout repository
+        uses: actions/checkout@v4
 
-      - name: Login using Azure VM managed identity
+      - name: Login to Azure using GitHub OIDC
         uses: azure/login@v2
         with:
-          auth-type: IDENTITY
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          allow-no-subscriptions: true
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
       - name: Verify Azure authentication
         run: |
-          az account get-access-token \
-            --resource https://management.azure.com/ \
-            --query expiresOn \
+          az account show \
+            --query "{subscription:name, tenant:tenantId}" \
+            -o table
+
+      - name: Test Azure VM Run Command permission
+        run: |
+          az vm run-command invoke \
+            --resource-group RG-Birlasoft14 \
+            --name parcelpoint-vm \
+            --command-id RunShellScript \
+            --scripts "echo GitHub OIDC remote execution successful" "hostname" \
+            --query "value[].message" \
             -o tsv
