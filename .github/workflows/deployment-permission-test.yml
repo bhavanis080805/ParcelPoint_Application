@@ -1,0 +1,48 @@
+
+name: ParcelPoint Managed Identity Permission Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/terraform-foundation
+    paths:
+      - .github/workflows/deployment-permission-test.yml
+
+permissions:
+  contents: read
+
+jobs:
+  permission-test:
+    name: Verify Managed Identity Reader Access
+    runs-on: [self-hosted, linux, x64, parcelpoint-vm]
+
+    steps:
+      - name: Login using VM managed identity
+        uses: azure/login@v2
+        with:
+          auth-type: IDENTITY
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          allow-no-subscriptions: true
+
+      - name: Verify Azure authentication
+        run: |
+          az account get-access-token \
+            --resource https://management.azure.com/ \
+            --query expiresOn \
+            -o tsv
+
+      - name: Test resource read permission
+        run: |
+          az storage account show \
+            --name parcelpointsb08 \
+            --resource-group RG-Birlasoft14 \
+            --query "{name:name, location:location}" \
+            -o table
+
+      - name: Explain deployment permission requirement
+        run: |
+          echo "Managed identity authentication succeeded."
+          echo "Reader access is available."
+          echo "Blob upload requires Storage Blob Data Contributor."

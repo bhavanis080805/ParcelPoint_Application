@@ -1,0 +1,46 @@
+name: ParcelPoint GitHub OIDC Test
+
+on:
+  workflow_dispatch:
+  push:
+    branches:
+      - feature/terraform-foundation
+    paths:
+      - .github/workflows/azure-oidc-test.yml
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  oidc-test:
+    name: Test GitHub OIDC and Azure VM Access
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Login to Azure using GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Verify Azure authentication
+        run: |
+          az account show \
+            --query "{subscription:name, tenant:tenantId}" \
+            -o table
+
+      - name: Test Azure VM Run Command permission
+        run: |
+          az vm run-command invoke \
+            --resource-group RG-Birlasoft14 \
+            --name parcelpoint-vm \
+            --command-id RunShellScript \
+            --scripts "echo GitHub OIDC remote execution successful" "hostname" \
+            --query "value[].message" \
+            -o tsv
