@@ -3,26 +3,34 @@ name: ParcelPoint CD
 on:
   push:
     branches:
-      - feature/terraform-foundation
       - main
 
 permissions:
   contents: read
+  id-token: write
 
 concurrency:
-  group: parcelpoint-deployment-${{ github.ref }}
+  group: parcelpoint-production-deployment
   cancel-in-progress: false
 
 jobs:
   deploy:
-    name: Deploy Website through Azure Blob Storage
-    runs-on: [self-hosted, linux, x64, parcelpoint-vm]
-    timeout-minutes: 15
+    name: Deploy ParcelPoint through Azure
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
 
     steps:
       - name: Checkout repository
         uses: actions/checkout@v4
 
+      - name: Setup Node.js
+        uses: actions/setup-node@v4
+        with:
+          node-version: '20'
+
+      - name: Run application tests
+        run: node --test tests/parcels.test.js
       - name: Package website
         shell: bash
         run: |
@@ -67,15 +75,15 @@ jobs:
           echo "DEPLOY_ZIP=$ZIP_PATH" >> "$GITHUB_ENV"
           echo "CHECKSUM_PATH=$CHECKSUM_PATH" >> "$GITHUB_ENV"
 
-      - name: Login using VM managed identity
+      - name: Login to Azure using GitHub OIDC
         uses: azure/login@v2
         with:
-          auth-type: IDENTITY
           client-id: ${{ vars.AZURE_CLIENT_ID }}
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          allow-no-subscriptions: true
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Upload deployment artifact to Azure Blob
+      - name: Upload release to Azure Blob Storage
+        shell: bash
         run: |
           set -euo pipefail
 
@@ -95,51 +103,32 @@ jobs:
             --auth-mode login \
             --overwrite false
 
-      - name: Download artifact from Azure Blob
+      - name: Deploy on Azure VM through Run Command
+        shell: bash
         run: |
           set -euo pipefail
 
-          DOWNLOADED_ZIP="${RUNNER_TEMP}/downloaded-${DEPLOY_VERSION}.zip"
-          DOWNLOADED_CHECKSUM="${RUNNER_TEMP}/downloaded-${DEPLOY_VERSION}.sha256"
+          az vm run-command invoke \
+            --resource-group RG-Birlasoft14 \
+            --name parcelpoint-vm \
+            --command-id RunShellScript \
+            --scripts "@{scripts/deploy-remote.sh}" \
+            --parameters "$DEPLOY_VERSION" \
+            --output json
 
-          az storage blob download \
-            --account-name parcelpointsb08 \
-            --container-name artifacts \
-            --name "releases/${DEPLOY_VERSION}.zip" \
-            --file "$DOWNLOADED_ZIP" \
-            --auth-mode login \
-            --overwrite
-
-          az storage blob download \
-            --account-name parcelpointsb08 \
-            --container-name artifacts \
-            --name "releases/${DEPLOY_VERSION}.sha256" \
-            --file "$DOWNLOADED_CHECKSUM" \
-            --auth-mode login \
-            --overwrite
-
-          EXPECTED="$(cat "$DOWNLOADED_CHECKSUM")"
-          ACTUAL="$(sha256sum "$DOWNLOADED_ZIP" | awk '{print $1}')"
-
-          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
-            echo "ERROR: Artifact checksum verification failed."
-            exit 1
-          fi
-
-          echo "Artifact checksum verified successfully."
-          echo "DOWNLOADED_ZIP=$DOWNLOADED_ZIP" >> "$GITHUB_ENV"
-
-      - name: Deploy website on Azure VM
+      - name: Verify deployed website
+        shell: bash
         run: |
-          sudo bash scripts/deploy.sh \
-            "$DOWNLOADED_ZIP" \
-            "$DEPLOY_VERSION"
+          set -euo pipefail
 
-      - name: Verify website
-        run: |
-          bash scripts/verify.sh http://127.0.0.1
+          curl --retry 5 --retry-delay 5 --retry-connrefused \
+            -fsS http://20.219.54.114/health.json
 
-      - name: Display deployed version
+          echo
+          curl -fsS http://20.219.54.114/version.json
+
+      - name: Display deployment information
         run: |
-          echo "Deployment version: $DEPLOY_VERSION"
-          curl -fsS http://127.0.0.1/version.json
+          echo "Deployment successful."
+          echo "Version: $DEPLOY_VERSION"
+          echo "Commit: $GITHUB_SHA"
