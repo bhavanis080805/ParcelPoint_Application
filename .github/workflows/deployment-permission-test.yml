@@ -2,6 +2,11 @@ name: ParcelPoint Deployment Permission Test
 
 on:
   workflow_dispatch:
+  push:
+    branches:
+      - feature/terraform-foundation
+    paths:
+      - .github/workflows/deployment-permission-test.yml
 
 permissions:
   contents: read
