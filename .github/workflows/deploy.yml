@@ -168,7 +168,24 @@ jobs:
             -fsS http://20.219.54.114/health.json
 
           echo
-          curl -fsS http://20.219.54.114/version.json
+          VERSION_JSON="$(curl -fsS http://20.219.54.114/version.json)"
+          echo "$VERSION_JSON"
+
+          VERSION_JSON="$VERSION_JSON" DEPLOY_VERSION="$DEPLOY_VERSION" python3 - <<'PYTHON'
+          import json
+          import os
+
+          info = json.loads(os.environ["VERSION_JSON"])
+
+          assert info.get("version") == "2.0.0", (
+              f"Unexpected application version: {info.get('version')}"
+          )
+          assert info.get("build") == os.environ["DEPLOY_VERSION"], (
+              f"Unexpected build ID: {info.get('build')}"
+          )
+
+          print("Application version and build ID verified.")
+          PYTHON
 
           echo
           HTML="$(curl -fsS http://20.219.54.114/)"
