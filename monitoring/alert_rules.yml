@@ -1,0 +1,47 @@
+groups:
+  - name: parcelpoint-alerts
+    rules:
+      - alert: WebsiteDown
+        expr: probe_success{job="blackbox"} == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "ParcelPoint website is down"
+          description: "The ParcelPoint website health endpoint is unavailable."
+
+      - alert: HighCPUUsage
+        expr: 100 * (1 - avg by (instance) (rate(node_cpu_seconds_total{job="node", mode="idle"}[5m]))) > 80
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High VM CPU usage"
+          description: "VM CPU usage has exceeded 80% for 5 minutes."
+
+      - alert: HighMemoryUsage
+        expr: 100 * (1 - (node_memory_MemAvailable_bytes{job="node"} / node_memory_MemTotal_bytes{job="node"})) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High VM memory usage"
+          description: "VM memory usage has exceeded 85% for 5 minutes."
+
+      - alert: HighDiskUsage
+        expr: 100 * (1 - (node_filesystem_avail_bytes{job="node", mountpoint="/", fstype="ext4"} / node_filesystem_size_bytes{job="node", mountpoint="/", fstype="ext4"})) > 85
+        for: 5m
+        labels:
+          severity: warning
+        annotations:
+          summary: "High VM disk usage"
+          description: "Root filesystem usage has exceeded 85% for 5 minutes."
+
+      - alert: PrometheusTargetDown
+        expr: up == 0
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus target is down"
+          description: "A monitored Prometheus target is unavailable."
