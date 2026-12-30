@@ -15,7 +15,7 @@ case "$TARGET" in
     v1-2-9704f69-headerfix)
         EXPECTED_VERSION="1.0.0"
         ;;
-    v15-1-42d91ff)
+    v5-1-3cb2e2b)
         EXPECTED_VERSION="2.0.0"
         ;;
     *)
