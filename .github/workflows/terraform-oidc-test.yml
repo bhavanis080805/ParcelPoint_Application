@@ -1,0 +1,70 @@
+name: ParcelPoint Terraform OIDC Test
+
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: parcelpoint-terraform-oidc-test
+  cancel-in-progress: false
+
+jobs:
+  terraform-oidc-test:
+    name: Test Terraform OIDC and Read-Only Plan
+    runs-on: ubuntu-latest
+    environment: production
+
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Initialize remote backend using OIDC
+        working-directory: infra
+        run: |
+          terraform init -input=false -reconfigure \
+            -backend-config="use_cli=false" \
+            -backend-config="use_oidc=true" \
+            -backend-config="use_azuread_auth=true"
+
+      - name: Validate Terraform
+        working-directory: infra
+        run: terraform validate
+
+      - name: Check existing remote state
+        working-directory: infra
+        run: terraform state list
+
+      - name: Run read-only Terraform plan
+        working-directory: infra
+        shell: bash
+        run: |
+          set +e
+          terraform plan -input=false -lock-timeout=5m \
+            -detailed-exitcode \
+            -out="$RUNNER_TEMP/parcelpoint-oidc.tfplan"
+          result=$?
+          set -e
+
+          if [ "$result" -eq 0 ]; then
+            echo "Success: No infrastructure changes detected."
+          elif [ "$result" -eq 2 ]; then
+            echo "::warning::Infrastructure changes detected. Nothing was applied."
+          else
+            echo "::error::Terraform plan failed."
+            exit "$result"
+          fi
