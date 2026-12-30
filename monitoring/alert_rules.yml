@@ -45,3 +45,16 @@ groups:
         annotations:
           summary: "Prometheus target is down"
           description: "A monitored Prometheus target is unavailable."
+
+      - alert: PrometheusScrapeMissing
+        expr: |
+          label_replace(absent(up{job="prometheus"}), "job", "prometheus", "", "") or
+          label_replace(absent(up{job="node"}), "job", "node", "", "") or
+          label_replace(absent(up{job="blackbox"}), "job", "blackbox", "", "") or
+          label_replace(absent(up{job="nginx"}), "job", "nginx", "", "")
+        for: 1m
+        labels:
+          severity: critical
+        annotations:
+          summary: "Prometheus scrape data is missing"
+          description: "No monitored Prometheus target up metrics are available."
