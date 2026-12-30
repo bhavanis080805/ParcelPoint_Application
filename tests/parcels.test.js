@@ -192,3 +192,8 @@ test("occupancy updates after registration, collection and undo", () => {
   p = toggleCollection(p, "P101");
   assert.equal(zoneOccupancy(p)[0].occupied, 3);
 });
+
+// TEMPORARY CI FAILURE DEMONSTRATION
+test("intentional failure to verify CI deployment protection", () => {
+  assert.equal(1, 2, "Expected failure for CI demonstration");
+});
