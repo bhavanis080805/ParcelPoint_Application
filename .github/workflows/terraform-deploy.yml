@@ -1,0 +1,121 @@
+name: ParcelPoint Terraform Deployment
+
+on:
+  workflow_dispatch:
+    inputs:
+      apply_changes:
+        description: "Apply the newly generated saved plan (requires production approval)"
+        required: true
+        type: boolean
+        default: false
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: parcelpoint-terraform-deployment
+  cancel-in-progress: false
+
+jobs:
+  terraform:
+    name: Terraform Plan and Controlled Apply
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: production
+
+    env:
+      ARM_CLIENT_ID: ${{ vars.AZURE_CLIENT_ID }}
+      ARM_TENANT_ID: ${{ vars.AZURE_TENANT_ID }}
+      ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+      ARM_USE_OIDC: "true"
+      ARM_USE_AZUREAD: "true"
+      TERRAFORM_TFVARS: ${{ secrets.TERRAFORM_TFVARS }}
+
+    defaults:
+      run:
+        working-directory: infra
+
+    steps:
+      - name: Checkout main
+        uses: actions/checkout@v4
+
+      - name: Install Terraform
+        uses: hashicorp/setup-terraform@v3
+        with:
+          terraform_version: 1.17.3
+
+      - name: Prepare private Terraform variables
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          umask 077
+          printf '%s' "$TERRAFORM_TFVARS" \
+            > "$RUNNER_TEMP/team.auto.tfvars"
+          test -s "$RUNNER_TEMP/team.auto.tfvars"
+
+      - name: Initialize Azure remote backend using OIDC
+        run: |
+          terraform init -input=false -reconfigure \
+            -backend-config="use_cli=false" \
+            -backend-config="use_oidc=true" \
+            -backend-config="use_azuread_auth=true"
+
+      - name: Validate Terraform
+        run: terraform validate
+
+      - name: Generate saved Terraform plan
+        id: plan
+        shell: bash
+        run: |
+          set -euo pipefail
+
+          set +e
+          terraform plan \
+            -input=false \
+            -lock-timeout=5m \
+            -var-file="$RUNNER_TEMP/team.auto.tfvars" \
+            -detailed-exitcode \
+            -out="$RUNNER_TEMP/parcelpoint.tfplan"
+          result=$?
+          set -e
+
+          if [ "$result" -eq 0 ]; then
+            echo "has_changes=false" >> "$GITHUB_OUTPUT"
+            echo "No infrastructure changes detected."
+          elif [ "$result" -eq 2 ]; then
+            echo "has_changes=true" >> "$GITHUB_OUTPUT"
+            echo "Infrastructure changes detected."
+            echo "The saved plan is retained only on this runner."
+          else
+            echo "::error::Terraform plan failed."
+            exit "$result"
+          fi
+
+      - name: Apply the exact saved plan
+        if: >-
+          inputs.apply_changes &&
+          steps.plan.outputs.has_changes == 'true'
+        run: |
+          terraform apply \
+            -input=false \
+            -lock-timeout=5m \
+            "$RUNNER_TEMP/parcelpoint.tfplan"
+
+      - name: Report plan-only mode
+        if: >-
+          !inputs.apply_changes ||
+          steps.plan.outputs.has_changes == 'false'
+        run: |
+          echo "No Terraform apply was performed."
+          echo "Review the plan and run again with explicit approval if needed."
+
+      - name: Remove temporary Terraform files
+        if: always()
+        shell: bash
+        working-directory: .
+        run: |
+          rm -f "$RUNNER_TEMP/team.auto.tfvars"
+          rm -f "$RUNNER_TEMP/parcelpoint.tfplan"
