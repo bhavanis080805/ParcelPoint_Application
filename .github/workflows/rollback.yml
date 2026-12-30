@@ -9,7 +9,7 @@ on:
         type: choice
         options:
           - v1-2-9704f69-headerfix
-          - v15-1-42d91ff
+          - v5-1-3cb2e2b
 
 permissions:
   contents: read
@@ -39,7 +39,7 @@ jobs:
           TARGET_RELEASE: ${{ inputs.target_release }}
         run: |
           case "$TARGET_RELEASE" in
-            v1-2-9704f69-headerfix|v15-1-42d91ff)
+            v1-2-9704f69-headerfix|v5-1-3cb2e2b)
               echo "Approved rollback target: $TARGET_RELEASE"
               ;;
             *)
@@ -91,7 +91,7 @@ jobs:
             v1-2-9704f69-headerfix)
               EXPECTED_VERSION="1.0.0"
               ;;
-            v15-1-42d91ff)
+            v5-1-3cb2e2b)
               EXPECTED_VERSION="2.0.0"
               ;;
           esac
