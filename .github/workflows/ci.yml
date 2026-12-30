@@ -115,7 +115,7 @@ jobs:
       - name: Upload website package and checksum
         uses: actions/upload-artifact@v4
         with:
-          name: parcelpoint-${{ env.DEPLOY_VERSION }}
+          name: parcelpoint-build
           path: |
             ${{ env.DEPLOY_ZIP }}
             ${{ env.CHECKSUM_PATH }}
