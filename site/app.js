@@ -228,18 +228,23 @@ el("reset").addEventListener("click", () => {
   render();
 });
 
+// Display application version and deployment release number.
 fetch("version.json", {cache: "no-store"})
   .then(r => {
-    if (!r.ok) throw Error();
+    if (!r.ok) throw Error("Version information unavailable");
     return r.json();
   })
   .then(v => {
-    const release =
-      v.build && v.build !== "local" ? v.build : v.version;
+    el("version").textContent =
+      "Version " + (v.version || "—");
+
+    const match = (v.build || "").match(/^v(\d+)-/);
+    const release = match ? match[1] : "—";
 
     el("release").textContent = "Release " + release;
   })
   .catch(() => {
+    el("version").textContent = "Version unavailable";
     el("release").textContent = "Release unavailable";
   });
 
