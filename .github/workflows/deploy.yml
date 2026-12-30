@@ -108,13 +108,23 @@ jobs:
         run: |
           set -euo pipefail
 
-          az vm run-command invoke \
+          SCRIPT_B64="$(base64 -w0 scripts/deploy-remote.sh)"
+
+          RESULT="$(az vm run-command invoke \
             --resource-group RG-Birlasoft14 \
             --name parcelpoint-vm \
             --command-id RunShellScript \
-            --scripts "@{scripts/deploy-remote.sh}" \
-            --parameters "$DEPLOY_VERSION" \
-            --output json
+            --scripts "echo '$SCRIPT_B64' | base64 -d > /tmp/parcelpoint-deploy-remote.sh && chmod 700 /tmp/parcelpoint-deploy-remote.sh && bash /tmp/parcelpoint-deploy-remote.sh '$DEPLOY_VERSION'" \
+            --output json \
+            --query "value[0].message" \
+            --output tsv)"
+
+          echo "$RESULT"
+
+          if ! grep -q "Deployment successful: $DEPLOY_VERSION" <<< "$RESULT"; then
+            echo "ERROR: Remote deployment did not complete successfully."
+            exit 1
+          fi
 
       - name: Verify deployed website
         shell: bash
