@@ -1,0 +1,126 @@
+name: ParcelPoint Manual Rollback
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_release:
+        description: "Select the release to restore"
+        required: true
+        type: choice
+        options:
+          - v1-2-9704f69-headerfix
+          - v15-1-42d91ff
+
+permissions:
+  contents: read
+  id-token: write
+
+concurrency:
+  group: parcelpoint-production-deployment
+  cancel-in-progress: false
+
+jobs:
+  rollback:
+    name: Rollback ParcelPoint on Azure VM
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+
+    environment:
+      name: production
+      url: http://20.219.54.114
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v4
+
+      - name: Validate rollback target
+        shell: bash
+        env:
+          TARGET_RELEASE: ${{ inputs.target_release }}
+        run: |
+          case "$TARGET_RELEASE" in
+            v1-2-9704f69-headerfix|v15-1-42d91ff)
+              echo "Approved rollback target: $TARGET_RELEASE"
+              ;;
+            *)
+              echo "ERROR: Unapproved rollback target."
+              exit 1
+              ;;
+          esac
+
+      - name: Login to Azure using GitHub OIDC
+        uses: azure/login@v2
+        with:
+          client-id: ${{ vars.AZURE_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+
+      - name: Execute rollback on Azure VM
+        shell: bash
+        env:
+          TARGET_RELEASE: ${{ inputs.target_release }}
+        run: |
+          set -euo pipefail
+
+          SCRIPT_B64="$(base64 -w0 scripts/rollback-remote.sh)"
+
+          RESULT="$(az vm run-command invoke \
+            --resource-group RG-Birlasoft14 \
+            --name parcelpoint-vm \
+            --command-id RunShellScript \
+            --scripts "echo '$SCRIPT_B64' | base64 -d > /tmp/parcelpoint-rollback-remote.sh && chmod 700 /tmp/parcelpoint-rollback-remote.sh && bash /tmp/parcelpoint-rollback-remote.sh '$TARGET_RELEASE'" \
+            --output json \
+            --query "value[0].message" \
+            --output tsv)"
+
+          echo "$RESULT"
+
+          if ! grep -q "Rollback successful: $TARGET_RELEASE" <<< "$RESULT"; then
+            echo "ERROR: Remote rollback did not complete successfully."
+            exit 1
+          fi
+
+      - name: Verify public website
+        shell: bash
+        env:
+          TARGET_RELEASE: ${{ inputs.target_release }}
+        run: |
+          set -euo pipefail
+
+          case "$TARGET_RELEASE" in
+            v1-2-9704f69-headerfix)
+              EXPECTED_VERSION="1.0.0"
+              ;;
+            v15-1-42d91ff)
+              EXPECTED_VERSION="2.0.0"
+              ;;
+          esac
+
+          curl --retry 5 --retry-delay 5 --retry-connrefused \
+            -fsS http://20.219.54.114/health.json
+
+          echo
+
+          VERSION_JSON="$(curl --retry 5 --retry-delay 5 \
+            --retry-connrefused -fsS http://20.219.54.114/version.json)"
+
+          echo "$VERSION_JSON"
+
+          python3 -c \
+            'import json,sys; d=json.loads(sys.argv[1]); sys.exit(0 if d.get("version")==sys.argv[2] and d.get("build")==sys.argv[3] else 1)' \
+            "$VERSION_JSON" "$EXPECTED_VERSION" "$TARGET_RELEASE"
+
+          echo "Public website verification successful."
+
+      - name: Add rollback summary
+        if: success()
+        env:
+          TARGET_RELEASE: ${{ inputs.target_release }}
+        run: |
+          {
+            echo "## ParcelPoint rollback successful"
+            echo ""
+            echo "- Restored release: \`$TARGET_RELEASE\`"
+            echo "- Website: http://20.219.54.114"
+            echo "- Health and version verification: Passed"
+          } >> "$GITHUB_STEP_SUMMARY"
