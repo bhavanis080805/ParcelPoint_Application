@@ -1,11 +1,16 @@
 name: ParcelPoint CD
 
 on:
-  push:
+  workflow_run:
+    workflows:
+      - ParcelPoint CI
+    types:
+      - completed
     branches:
       - main
 
 permissions:
+  actions: read
   contents: read
   id-token: write
 
@@ -15,7 +20,8 @@ concurrency:
 
 jobs:
   deploy:
-    name: Deploy ParcelPoint through Azure
+    if: github.event.workflow_run.conclusion == 'success'
+    name: Deploy the verified CI artifact through Azure
     runs-on: ubuntu-latest
     timeout-minutes: 20
     environment:
@@ -23,90 +29,70 @@ jobs:
       url: http://20.219.54.114
 
     steps:
-      - name: Checkout repository
+      - name: Checkout the exact CI commit
         uses: actions/checkout@v4
-
-      - name: Setup Node.js
-        uses: actions/setup-node@v4
         with:
-          node-version: '20'
+          ref: ${{ github.event.workflow_run.head_sha }}
 
-      - name: Run application tests
-        run: node --test tests/parcels.test.js
+      - name: Download artifact from successful CI run
+        uses: actions/download-artifact@v4
+        with:
+          name: parcelpoint-build
+          path: ${{ runner.temp }}/parcelpoint-artifact
+          github-token: ${{ secrets.GITHUB_TOKEN }}
+          run-id: ${{ github.event.workflow_run.id }}
 
-      - name: Package website with automatic cache-busting
+      - name: Verify downloaded package and checksum
         shell: bash
         run: |
           set -euo pipefail
 
-          VERSION="v${GITHUB_RUN_NUMBER}-${GITHUB_RUN_ATTEMPT}-${GITHUB_SHA:0:7}"
-          ZIP_PATH="${RUNNER_TEMP}/parcelpoint-${VERSION}.zip"
-          CHECKSUM_PATH="${RUNNER_TEMP}/parcelpoint-${VERSION}.sha256"
+          ARTIFACT_DIR="${RUNNER_TEMP}/parcelpoint-artifact"
 
-          export VERSION ZIP_PATH
+          mapfile -t ZIP_FILES < <(
+            find "$ARTIFACT_DIR" -maxdepth 1 -type f \
+              -name 'parcelpoint-*.zip'
+          )
 
-          python3 - <<'PY'
-          import json
-          import os
-          from pathlib import Path
-          from zipfile import ZIP_DEFLATED, ZipFile
+          mapfile -t CHECKSUM_FILES < <(
+            find "$ARTIFACT_DIR" -maxdepth 1 -type f \
+              -name 'parcelpoint-*.sha256'
+          )
 
-          source = Path("site")
-          zip_path = Path(os.environ["ZIP_PATH"])
-          build_id = os.environ["VERSION"]
+          if [[ "${#ZIP_FILES[@]}" -ne 1 ||
+                "${#CHECKSUM_FILES[@]}" -ne 1 ]]; then
+            echo "ERROR: Expected exactly one ZIP and one checksum."
+            exit 1
+          fi
 
-          if not (source / "index.html").is_file():
-              raise SystemExit("ERROR: site/index.html not found")
+          ZIP_PATH="${ZIP_FILES[0]}"
+          CHECKSUM_PATH="${CHECKSUM_FILES[0]}"
 
-          with ZipFile(zip_path, "w", ZIP_DEFLATED) as archive:
-              for file in sorted(source.rglob("*")):
-                  if file.is_file():
-                      data = file.read_bytes()
+          ZIP_NAME="$(basename "$ZIP_PATH")"
+          CHECKSUM_NAME="$(basename "$CHECKSUM_PATH")"
 
-                      if file.name == "version.json":
-                          info = json.loads(data)
-                          info["build"] = build_id
-                          data = (json.dumps(info, indent=2) + "\n").encode()
+          if [[ "${ZIP_NAME%.zip}.sha256" != "$CHECKSUM_NAME" ]]; then
+            echo "ERROR: ZIP and checksum filenames do not match."
+            exit 1
+          fi
 
-                      elif file.name == "index.html":
-                          html = data.decode("utf-8")
+          EXPECTED="$(tr -d '[:space:]' < "$CHECKSUM_PATH")"
+          ACTUAL="$(sha256sum "$ZIP_PATH" | awk '{print $1}')"
 
-                          for asset in (
-                              "styles.css",
-                              "parcels.js",
-                              "app.js"
-                          ):
-                              old_reference = f'"{asset}"'
-                              new_reference = (
-                                  f'"{asset}?v={build_id}"'
-                              )
+          if [[ "$EXPECTED" != "$ACTUAL" ]]; then
+            echo "ERROR: Downloaded artifact checksum mismatch."
+            exit 1
+          fi
 
-                              if old_reference not in html:
-                                  raise SystemExit(
-                                      f"ERROR: Missing asset reference: {asset}"
-                                  )
+          DEPLOY_VERSION="${ZIP_NAME#parcelpoint-}"
+          DEPLOY_VERSION="${DEPLOY_VERSION%.zip}"
 
-                              html = html.replace(
-                                  old_reference,
-                                  new_reference
-                              )
-
-                          data = html.encode("utf-8")
-
-                      archive.writestr(
-                          file.relative_to(source).as_posix(),
-                          data
-                      )
-
-          print(f"Created: {zip_path}")
-          print(f"Cache-busting build ID: {build_id}")
-          PY
-
-          sha256sum "$ZIP_PATH" | awk '{print $1}' > "$CHECKSUM_PATH"
-
-          echo "DEPLOY_VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "DEPLOY_VERSION=$DEPLOY_VERSION" >> "$GITHUB_ENV"
           echo "DEPLOY_ZIP=$ZIP_PATH" >> "$GITHUB_ENV"
           echo "CHECKSUM_PATH=$CHECKSUM_PATH" >> "$GITHUB_ENV"
+
+          echo "Verified CI artifact: $ZIP_NAME"
+          echo "SHA-256: $ACTUAL"
 
       - name: Login to Azure using GitHub OIDC
         uses: azure/login@v2
@@ -115,7 +101,7 @@ jobs:
           tenant-id: ${{ vars.AZURE_TENANT_ID }}
           subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
 
-      - name: Upload release to Azure Blob Storage
+      - name: Upload verified release to Azure Blob Storage
         shell: bash
         run: |
           set -euo pipefail
@@ -200,7 +186,7 @@ jobs:
         run: |
           echo "Deployment successful."
           echo "Version: $DEPLOY_VERSION"
-          echo "Commit: $GITHUB_SHA"
+          echo "Commit: ${{ github.event.workflow_run.head_sha }}"
 
       - name: Publish deployment links
         if: success()

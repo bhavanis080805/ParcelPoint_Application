@@ -36,7 +36,7 @@ resource "azurerm_network_security_group" "main" {
   location            = data.azurerm_resource_group.project.location
   resource_group_name = data.azurerm_resource_group.project.name
 
-  # SSH access only from approved IP address
+  # Allow SSH only from approved IP and HTTP for the application.
   security_rule {
     name                       = "Allow-SSH-Approved-IP"
     priority                   = 100
@@ -48,7 +48,18 @@ resource "azurerm_network_security_group" "main" {
     source_address_prefix      = var.ssh_allowed_cidr
     destination_address_prefix = "*"
   }
-
+  # Allow public HTTP access to the ParcelPoint application
+  security_rule {
+    name                       = "Allow-HTTP"
+    priority                   = 110
+    direction                  = "Inbound"
+    access                     = "Allow"
+    protocol                   = "Tcp"
+    source_port_range          = "*"
+    destination_port_range     = "80"
+    source_address_prefix      = "Internet"
+    destination_address_prefix = "*"
+  }
   # No public HTTP, Grafana or Prometheus access.
   # Azure's default inbound deny rule blocks other traffic.
 
