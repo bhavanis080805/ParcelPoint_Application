@@ -23,6 +23,7 @@ jobs:
       ARM_SUBSCRIPTION_ID: ${{ vars.AZURE_SUBSCRIPTION_ID }}
       ARM_USE_OIDC: "true"
       ARM_USE_AZUREAD: "true"
+      TERRAFORM_TFVARS: ${{ secrets.TERRAFORM_TFVARS }}
 
     steps:
       - name: Checkout repository
@@ -49,12 +50,20 @@ jobs:
         working-directory: infra
         run: terraform state list
 
+      - name: Prepare private Terraform variables
+        shell: bash
+        run: |
+          umask 077
+          printf '%s' "$TERRAFORM_TFVARS" > "$RUNNER_TEMP/team.auto.tfvars"
+          test -s "$RUNNER_TEMP/team.auto.tfvars"
+
       - name: Run read-only Terraform plan
         working-directory: infra
         shell: bash
         run: |
           set +e
           terraform plan -input=false -lock-timeout=5m \
+            -var-file="$RUNNER_TEMP/team.auto.tfvars" \
             -detailed-exitcode \
             -out="$RUNNER_TEMP/parcelpoint-oidc.tfplan"
           result=$?
