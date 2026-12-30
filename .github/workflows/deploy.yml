@@ -18,7 +18,9 @@ jobs:
     name: Deploy ParcelPoint through Azure
     runs-on: ubuntu-latest
     timeout-minutes: 20
-    environment: production
+    environment:
+      name: production
+      url: http://20.219.54.114
 
     steps:
       - name: Checkout repository
@@ -142,3 +144,18 @@ jobs:
           echo "Deployment successful."
           echo "Version: $DEPLOY_VERSION"
           echo "Commit: $GITHUB_SHA"
+
+      - name: Publish deployment links
+        if: success()
+        run: |
+          {
+            echo "## ParcelPoint Deployment"
+            echo ""
+            echo "Website: [Open ParcelPoint](http://20.219.54.114)"
+            echo ""
+            echo "Health Check: [View Health Status](http://20.219.54.114/health.json)"
+            echo ""
+            echo "Version: [View Deployed Version](http://20.219.54.114/version.json)"
+            echo ""
+            echo "Build: $DEPLOY_VERSION"
+          } >> "$GITHUB_STEP_SUMMARY"
