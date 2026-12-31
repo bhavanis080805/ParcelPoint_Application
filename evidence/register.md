@@ -66,10 +66,28 @@ Six Prometheus alert rules are configured:
 - Record exact CI, failure demonstration, recovery and Terraform run URLs if required for final submission.
 - Retrieve the exact deployed release checksum if required for final submission.
 - Capture any missing screenshots.
-- Perform Nginx outage and recovery demonstration only during an approved lab window.
-- Record actual RTO only after measuring the recovery exercise.
 
 ## 7. Evidence Handling
 
 Screenshots are maintained separately and are not embedded in this register or README.
 Do not include secrets, credentials, Terraform state files, binary Terraform plans or personal data.
+
+## Nginx Outage and Recovery Exercise
+
+| Item | Recorded result |
+|---|---|
+| Exercise date | 31 December 2026 |
+| Nginx stopped | 00:15:55 UTC |
+| Initial service status | inactive |
+| Blackbox outage detection | `probe_success = 0` observed at approximately 00:16:54 UTC |
+| WebsiteDown alert | Entered pending state at 00:16:09 UTC |
+| Nginx restarted | 00:17:54 UTC |
+| Recovery health check | `{"status":"ok","service":"parcelpoint"}` |
+| Final Nginx status | active |
+| Final blackbox probe | `probe_success = 1` |
+| Final active/pending alerts | None |
+| Measured service restoration time | 1 minute 59 seconds |
+
+**Result:** The controlled Nginx outage was detected by the Prometheus blackbox probe. The WebsiteDown alert entered pending state. Nginx was restarted, the health endpoint recovered, and the blackbox probe returned to 1. No active or pending alerts remained in the final check.
+
+**Measurement note:** The 1 minute 59 second duration is the observed time from the Nginx stop timestamp to the successful recovery check. The WebsiteDown alert was observed pending; its firing state was not captured.
