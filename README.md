@@ -272,3 +272,20 @@ Supporting evidence should include:
 
 Do not commit credentials, private keys, Terraform state files, binary
 plans or sensitive information.
+## 19. Project Cleanup After Trainer Authorization
+
+After completing the ParcelPoint demonstration and collecting the required evidence, Azure infrastructure will be cleaned up with trainer approval.
+
+The cleanup procedure is:
+
+1. Stop the ParcelPoint application and monitoring services running on the Azure VM.
+2. Back up the Terraform state and project evidence.
+3. Navigate to the `infra/` directory and run `terraform init`.
+4. Run `terraform state list` to identify Terraform-managed resources.
+5. Run `terraform plan -destroy` to review the resources scheduled for deletion.
+6. After trainer authorization, execute `terraform destroy`.
+7. Verify in the Azure Portal that the Terraform-managed resources have been removed.
+8. Check for remaining resources, such as storage accounts and managed identities, and remove them only if authorized.
+9. Retain the Terraform state, repository and evidence backups unless their deletion is explicitly approved.
+
+Cleanup verification will be recorded in `evidence/cleanup/`.
