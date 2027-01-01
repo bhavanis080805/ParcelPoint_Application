@@ -272,7 +272,7 @@ Supporting evidence should include:
 
 Do not commit credentials, private keys, Terraform state files, binary
 plans or sensitive information.
-## 19. Project Cleanup After Trainer Authorization
+## 11. Project Cleanup After Trainer Authorization
 
 After completing the ParcelPoint demonstration and collecting the required evidence, Azure infrastructure will be cleaned up with trainer approval.
 
